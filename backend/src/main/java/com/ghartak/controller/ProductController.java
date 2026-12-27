@@ -1,9 +1,16 @@
 
 package com.ghartak.controller;
 
+import com.ghartak.dto.ProductRequest;
+import com.ghartak.dto.ProductResponse;
 import com.ghartak.entity.Product;
+import com.ghartak.mapper.ProductMapper;
 import com.ghartak.service.ProductService;
 import com.ghartak.service.CloudinaryService;
+
+import jakarta.validation.Valid;
+import jakarta.validation.Validator;
+import jakarta.validation.ConstraintViolation;
 
 import org.springframework.data.domain.Page;
 import org.springframework.http.MediaType;
@@ -11,11 +18,13 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
-import jakarta.validation.Valid;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/api/products")
@@ -25,37 +34,53 @@ public class ProductController {
     private final ProductService productService;
     private final CloudinaryService cloudinaryService;
     private final ObjectMapper objectMapper;
+    private final Validator validator;
 
     public ProductController(
             ProductService productService,
             CloudinaryService cloudinaryService,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            Validator validator) {
 
         this.productService = productService;
         this.cloudinaryService = cloudinaryService;
         this.objectMapper = objectMapper;
+        this.validator = validator;
     }
 
     @GetMapping
-    public List<Product> getAllProducts() {
-        return productService.getAllProducts();
+    public List<ProductResponse> getAllProducts() {
+        return productService.getAllProducts()
+                .stream()
+                .map(ProductMapper::toResponse)
+                .toList();
     }
 
     @GetMapping("/{id}")
-    public Product getProductById(@PathVariable Long id) {
-        return productService.getProductById(id);
+    public ProductResponse getProductById(@PathVariable Long id) {
+        return ProductMapper.toResponse(
+                productService.getProductById(id));
     }
 
     @PostMapping
-    public Product addProduct(@Valid @RequestBody Product product) {
-        return productService.addProduct(product);
+    public ProductResponse addProduct(
+            @Valid @RequestBody ProductRequest request) {
+
+        Product product = ProductMapper.toEntity(request);
+
+        return ProductMapper.toResponse(
+                productService.addProduct(product));
     }
 
     @PutMapping("/{id}")
-    public Product updateProduct(
+    public ProductResponse updateProduct(
             @PathVariable Long id,
-            @Valid @RequestBody Product product) {
-        return productService.updateProduct(id, product);
+            @Valid @RequestBody ProductRequest request) {
+
+        Product product = ProductMapper.toEntity(request);
+
+        return ProductMapper.toResponse(
+                productService.updateProduct(id, product));
     }
 
     @DeleteMapping("/{id}")
@@ -64,61 +89,82 @@ public class ProductController {
     }
 
     @GetMapping("/search")
-    public List<Product> searchProducts(@RequestParam String keyword) {
-        return productService.searchProducts(keyword);
+    public List<ProductResponse> searchProducts(
+            @RequestParam String keyword) {
+
+        return productService.searchProducts(keyword)
+                .stream()
+                .map(ProductMapper::toResponse)
+                .toList();
     }
 
     @GetMapping("/category/{category}")
-    public List<Product> getProductsByCategory(@PathVariable String category) {
-        return productService.getProductsByCategory(category);
+    public List<ProductResponse> getProductsByCategory(
+            @PathVariable String category) {
+
+        return productService.getProductsByCategory(category)
+                .stream()
+                .map(ProductMapper::toResponse)
+                .toList();
     }
 
     @GetMapping("/filter")
-    public List<Product> filterProducts(
+    public List<ProductResponse> filterProducts(
             @RequestParam String category,
             @RequestParam String keyword) {
-        return productService.filterProducts(category, keyword);
+
+        return productService.filterProducts(category, keyword)
+                .stream()
+                .map(ProductMapper::toResponse)
+                .toList();
     }
 
     @GetMapping("/page")
-    public Page<Product> getProductsWithPagination(
+    public Page<ProductResponse> getProductsWithPagination(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
             @RequestParam(defaultValue = "id") String sortBy,
             @RequestParam(defaultValue = "asc") String direction) {
 
         return productService.getProductsWithPagination(
-                page, size, sortBy, direction);
+                page, size, sortBy, direction)
+                .map(ProductMapper::toResponse);
     }
 
     @PostMapping(value = "/with-image",
             consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<Product> addProductWithImage(
+    public ResponseEntity<?> addProductWithImage(
             @RequestParam("product") String productJson,
             @RequestParam("file") MultipartFile file) throws IOException {
 
         if (file.isEmpty()) {
-            return ResponseEntity.badRequest().build();
+            return ResponseEntity.badRequest()
+                    .body(Map.of("error", "Product image is required"));
         }
 
-        Product product = objectMapper.readValue(productJson, Product.class);
+        ProductRequest request =
+                objectMapper.readValue(productJson, ProductRequest.class);
 
-        // Validate product fields
-        var violations = jakarta.validation.Validation
-                .buildDefaultValidatorFactory()
-                .getValidator()
-                .validate(product);
+        Set<ConstraintViolation<ProductRequest>> violations =
+                validator.validate(request);
 
         if (!violations.isEmpty()) {
-            return ResponseEntity.badRequest().build();
+            Map<String, String> errors = new LinkedHashMap<>();
+
+            violations.forEach(v ->
+                    errors.put(v.getPropertyPath().toString(),
+                            v.getMessage()));
+
+            return ResponseEntity.badRequest().body(errors);
         }
 
-        String imageUrl = cloudinaryService.uploadImage(file);
+        Product product = ProductMapper.toEntity(request);
 
+        String imageUrl = cloudinaryService.uploadImage(file);
         product.setImageUrl(imageUrl);
 
         Product savedProduct = productService.addProduct(product);
 
-        return ResponseEntity.ok(savedProduct);
+        return ResponseEntity.ok(ProductMapper.toResponse(savedProduct));
     }
 }
