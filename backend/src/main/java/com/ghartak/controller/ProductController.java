@@ -2,14 +2,17 @@
 package com.ghartak.controller;
 
 import com.ghartak.entity.Product;
-import com.ghartak.service.*;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ghartak.service.ProductService;
+import com.ghartak.service.CloudinaryService;
 
-import org.springframework.data.domain.*;
+import org.springframework.data.domain.Page;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+
+import jakarta.validation.Valid;
+import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.util.List;
@@ -24,9 +27,9 @@ public class ProductController {
     private final ObjectMapper objectMapper;
 
     public ProductController(
-        ProductService productService,
-        CloudinaryService cloudinaryService,
-        ObjectMapper objectMapper) {
+            ProductService productService,
+            CloudinaryService cloudinaryService,
+            ObjectMapper objectMapper) {
 
         this.productService = productService;
         this.cloudinaryService = cloudinaryService;
@@ -44,12 +47,14 @@ public class ProductController {
     }
 
     @PostMapping
-    public Product addProduct(@RequestBody Product product) {
+    public Product addProduct(@Valid @RequestBody Product product) {
         return productService.addProduct(product);
     }
 
     @PutMapping("/{id}")
-    public Product updateProduct(@PathVariable Long id,@RequestBody Product product) {
+    public Product updateProduct(
+            @PathVariable Long id,
+            @Valid @RequestBody Product product) {
         return productService.updateProduct(id, product);
     }
 
@@ -87,23 +92,33 @@ public class ProductController {
     }
 
     @PostMapping(value = "/with-image",
-        consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-public ResponseEntity<Product> addProductWithImage(
-        @RequestParam("product") String productJson,
-        @RequestParam("file") MultipartFile file) throws IOException {
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Product> addProductWithImage(
+            @RequestParam("product") String productJson,
+            @RequestParam("file") MultipartFile file) throws IOException {
 
-    if (file.isEmpty()) {
-        return ResponseEntity.badRequest().build();
+        if (file.isEmpty()) {
+            return ResponseEntity.badRequest().build();
+        }
+
+        Product product = objectMapper.readValue(productJson, Product.class);
+
+        // Validate product fields
+        var violations = jakarta.validation.Validation
+                .buildDefaultValidatorFactory()
+                .getValidator()
+                .validate(product);
+
+        if (!violations.isEmpty()) {
+            return ResponseEntity.badRequest().build();
+        }
+
+        String imageUrl = cloudinaryService.uploadImage(file);
+
+        product.setImageUrl(imageUrl);
+
+        Product savedProduct = productService.addProduct(product);
+
+        return ResponseEntity.ok(savedProduct);
     }
-
-    Product product = objectMapper.readValue(productJson, Product.class);
-
-    String imageUrl = cloudinaryService.uploadImage(file);
-
-    product.setImageUrl(imageUrl);
-
-    Product savedProduct = productService.addProduct(product);
-
-    return ResponseEntity.ok(savedProduct);
-}
 }
