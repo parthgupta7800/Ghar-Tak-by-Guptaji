@@ -1,3 +1,4 @@
+
 package com.ghartak.config;
 
 import com.ghartak.security.JwtAuthenticationFilter;
@@ -5,6 +6,7 @@ import com.ghartak.security.JwtAuthenticationFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
@@ -32,15 +34,31 @@ public class SecurityConfig {
                 session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
             )
 
+            .exceptionHandling(exception -> exception
+                .authenticationEntryPoint((request, response, ex) ->
+                    response.sendError(HttpStatus.UNAUTHORIZED.value(), "Unauthorized")
+                )
+                .accessDeniedHandler((request, response, ex) ->
+                    response.sendError(HttpStatus.FORBIDDEN.value(), "Access Denied")
+                )
+            )
+
             .authorizeHttpRequests(auth -> auth
 
+                // Public APIs
                 .requestMatchers("/api/auth/**").permitAll()
                 .requestMatchers("/api/hello").permitAll()
 
                 .requestMatchers(HttpMethod.GET,
-                        "/api/products/**",
-                        "/api/categories/**").permitAll()
+                    "/api/products/**",
+                    "/api/categories/**").permitAll()
 
+                // Admin-only APIs
+                .requestMatchers("/api/products/**").hasRole("ADMIN")
+                .requestMatchers("/api/categories/**").hasRole("ADMIN")
+                .requestMatchers("/api/images/**").hasRole("ADMIN")
+
+                // Everything else requires authentication
                 .anyRequest().authenticated()
             )
 
